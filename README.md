@@ -40,3 +40,7 @@ A chave pública da Beehive não é usada neste fluxo. Nenhuma credencial real d
 ## Modo de demonstração sem configuração
 
 Abra a página sem token para testar o layout e clicar em Gerar Pix. O QR Code local contém apenas a frase DEMONSTRACAO - SEM VALOR DE PAGAMENTO. Não chama a Beehive, não representa cobrança bancária, não confirma pagamentos e não usa dados pessoais. O aviso de demonstração permanece visível. Links assinados do checkout continuam usando exclusivamente o backend real e não recorrem ao teste em caso de erro. Não inclua credenciais live no repositório público.
+
+## Compra direta real
+
+Sem token de pedido, a página abre um formulário com dados reais do comprador e entrega. POST /api/direct-pix cria uma transação de 2490 centavos pela API Beehive. O servidor retorna QR Code somente quando recebe código bancário e consulta o status por token assinado. Não depende de PostgreSQL para compra avulsa; o registro da cobrança fica na operadora. Não há garantia de idempotência entre navegadores/instâncias sem banco persistente; não repetir POST após resposta ambígua. Compra direta não associa outro pedido nem envia automaticamente à expedição. A integração de upsell por pedido assinado continua exigindo banco persistente. SHOP_URL usa o domínio do checkout como fallback até que o domínio da loja seja cadastrado.

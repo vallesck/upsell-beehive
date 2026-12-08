@@ -17,7 +17,7 @@
 .video-card{padding:18px 0 0}
 .player{margin-top:0;margin-bottom:18px}
 @media(max-width:360px){.page{margin-top:18px}.site-header .confirmed{padding:14px 7px;font-size:18px}}
-.demo-notice{margin:0;background:#fff1d4;color:#754b0c;padding:9px 14px;font-size:13px;text-align:center;line-height:1.4}.video-card{background:transparent;box-shadow:none;padding:0;border-radius:0}.player{width:min(100%,308px);margin:0 auto 18px;border-radius:10px}.page{margin:24px auto 32px}.demo-alert{font-weight:700;color:#754b0c!important}.site-header{position:relative;top:0;left:0;right:0}.offer{margin-top:20px}</style>
+.video-card{background:transparent;box-shadow:none;padding:0;border-radius:0}.player{width:min(100%,308px);margin:0 auto 18px;border-radius:10px}.page{margin:24px auto 32px}.site-header{position:relative;top:0;left:0;right:0}.offer{margin-top:20px}.buyer-form{margin:16px 0;padding:15px;border:1px solid #e7dcdc;border-radius:12px;text-align:left}.buyer-form h3{margin:0 0 8px;color:var(--red)}.buyer-form p{font-size:13px;color:#555;line-height:1.45}.buyer-form label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}.buyer-form input:not([type=checkbox]){width:100%;min-width:0;padding:11px;border:1px solid #ccc;border-radius:8px;font:inherit}.buyer-form .fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}.buyer-form .consent{display:flex;gap:8px;align-items:flex-start;font-weight:400;line-height:1.4;margin:14px 0}.buyer-form .buy{font-size:16px}.provider-link{display:block;color:#108038;font-weight:700;margin:12px 0;text-decoration:underline}.buyer-form input[type=checkbox]{flex-shrink:0;margin-top:3px}</style>
 </head>
 <body>
 <header class="site-header"><h1 class="confirmed" id="confirmed-title">🎁 Oferta especial para seu pedido</h1></header>
@@ -36,12 +36,26 @@
       <div class="offer-body">
         <h2 id="offerTitle">Uma oferta especial para você!</h2>
         <p class="description">Aproveite para levar este <strong>lindo buquê de rosas vermelhas com bombons</strong> por um valor especial, só nesta página.</p>
-        <div class="shipping"><span aria-hidden="true">📦</span><p id="shippingText">Oferta adicional para clientes com pedido confirmado. Sem frete extra para pedidos elegíveis.</p></div>
+        <div class="shipping"><span aria-hidden="true">📦</span><p id="shippingText">Compra avulsa de um buquê com bombons. Frete grátis.</p></div>
         <div class="price"><small>Por apenas</small><strong>R$ 24,90</strong></div>
         <button class="buy" type="button" id="buyButton" disabled>Gerar Pix</button>
-        <button class="decline" type="button" id="declineButton">Não, obrigado. Quero só o meu pedido.</button>
+        <form id="buyerForm" class="buyer-form" hidden>
+<h3>Dados para gerar o Pix</h3><p>Preencha seus dados reais para emissão da cobrança e entrega do buquê. Compra avulsa, sem vínculo automático a outro pedido.</p>
+<label for="buyerName">Nome completo</label><input id="buyerName" name="name" autocomplete="name" maxlength="100" required>
+<label for="buyerEmail">E-mail</label><input id="buyerEmail" name="email" type="email" autocomplete="email" maxlength="254" required>
+<label for="buyerCpf">CPF</label><input id="buyerCpf" name="cpf" inputmode="numeric" maxlength="14" required>
+<label for="buyerPhone">Celular com DDD</label><input id="buyerPhone" name="phone" type="tel" autocomplete="tel" maxlength="25" required>
+<div class="fields"><div><label for="buyerZip">CEP</label><input id="buyerZip" name="zipCode" inputmode="numeric" autocomplete="postal-code" maxlength="9" required></div><div><label for="buyerState">UF</label><input id="buyerState" name="state" maxlength="2" autocomplete="address-level1" required></div></div>
+<label for="buyerStreet">Rua</label><input id="buyerStreet" name="street" autocomplete="address-line1" required maxlength="100">
+<div class="fields"><div><label for="buyerNumber">Número</label><input id="buyerNumber" name="streetNumber" required maxlength="20"></div><div><label for="buyerComplement">Complemento</label><input id="buyerComplement" name="complement" maxlength="100"></div></div>
+<label for="buyerDistrict">Bairro</label><input id="buyerDistrict" name="neighborhood" required maxlength="100">
+<label for="buyerCity">Cidade</label><input id="buyerCity" name="city" autocomplete="address-level2" required maxlength="100">
+<label class="consent"><input type="checkbox" name="consent" required> Confirmo a compra de R$ 24,90 e o envio destes dados à Beehive para gerar o Pix.</label>
+<button type="submit" class="buy" id="submitPix">Gerar Pix de R$ 24,90</button>
+</form>
+<button class="decline" type="button" id="declineButton">Não, obrigado. Quero só o meu pedido.</button>
         <p class="offer-message" id="offerMessage" role="status" hidden></p>
-        <section class="pix-panel" id="pixPanel" hidden><h3>Pagamento via Pix</h3><p id="pixStatus" class="pix-status" role="status" aria-live="polite"></p><div id="pixDetails" hidden><p>Escaneie o QR Code no aplicativo do seu banco ou copie o código abaixo.</p><img id="pixQR" alt="QR Code Pix de R$ 24,90"><textarea id="pixCode" aria-label="Código Pix Copia e Cola" readonly rows="3"></textarea><button type="button" class="buy" id="copyPix">Copiar código Pix</button><p>Valor da compra adicional: <strong>R$ 24,90</strong>.</p></div></section>
+        <section class="pix-panel" id="pixPanel" hidden><h3>Pagamento via Pix</h3><p id="pixStatus" class="pix-status" role="status" aria-live="polite"></p><a id="providerLink" class="provider-link" target="_blank" rel="noopener noreferrer" hidden>Ver cobrança na Beehive</a><div id="pixDetails" hidden><p>Escaneie o QR Code no aplicativo do seu banco ou copie o código abaixo.</p><img id="pixQR" alt="QR Code Pix de R$ 24,90"><textarea id="pixCode" aria-label="Código Pix Copia e Cola" readonly rows="3"></textarea><button type="button" class="buy" id="copyPix">Copiar código Pix</button><p>Valor da compra adicional: <strong>R$ 24,90</strong>.</p></div></section>
       </div>
     </div>
     <div class="done" id="doneMessage" hidden><h2>Seu pedido está confirmado!</h2><p>Você optou por continuar apenas com seu pedido principal.</p></div>
@@ -85,25 +99,43 @@ video.addEventListener('ended', () => { play.hidden = false; });
 video.addEventListener('error', () => { if(starting){play.hidden = false;showMessage(videoMsg,'Não foi possível carregar o vídeo.');} });
 const buy = $('buyButton'), pixPanel = $('pixPanel'), details = $('pixDetails'), pixStatus = $('pixStatus');
 const token = location.hash.slice(1);
-let timer, busy=false, verified=false;
+let timer, busy=false, verified=false, directToken='';
+const form=$('buyerForm'), submitPix=$('submitPix');
+const directStorage='bellamour-pix-active-v1';
+function storeDirect(value){try{sessionStorage.setItem(directStorage,value);}catch{}}
+function loadDirect(){try{return sessionStorage.getItem(directStorage)||'';}catch{return '';}}
+async function directApi(method='GET',body){
+  const r=await fetch('/api/direct-pix',{method,headers:{'Content-Type':'application/json','X-Pix-Token':directToken},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  let data;try{data=await r.json();}catch{throw Error('Não foi possível ler a resposta do servidor.');}
+  if(!r.ok){const e=Error(typeof data.detail==='string'?data.detail:'Dados da cobrança inválidos.');e.status=r.status;throw e;}
+  return data;
+}
 async function callApi(path,method='GET') {
   const r=await fetch(path,{method,headers:{'X-Upsell-Token':token},cache:'no-store'});
   let data;try{data=await r.json();}catch{throw Error('O servidor de pagamentos não respondeu corretamente.');} if(!r.ok) throw Error(typeof data.detail==='string'?data.detail:'Não foi possível acessar o Pix.');return data;
 }
 function renderPix(data) {
   clearTimeout(timer); pixPanel.hidden=false; details.hidden=true;
+  const link=$('providerLink');link.hidden=true;
+  if(data.secureUrl&& !['paid','expired','refused','refunded','canceled','cancelled','chargeback'].includes(data.state)){link.href=data.secureUrl;link.hidden=false;}
   buy.disabled=true; pixStatus.classList.remove('paid');
   if(data.state==='paid') {pixStatus.textContent='Pagamento confirmado! Seu buquê foi pago.';pixStatus.classList.add('paid');buy.textContent='Pix confirmado';$('declineButton').hidden=true;return;}
   if(['expired','refused','refunded','canceled','cancelled','chargeback'].includes(data.state)) {pixStatus.textContent='Esta cobrança não está mais disponível. Contate o suporte.';buy.textContent='Pix indisponível';return;}
   if(data.state==='review') {pixStatus.textContent='Estamos verificando a cobrança. Não faça outro pagamento; contate o suporte se necessário.';}
   else if(data.code&&data.qrImage) {details.hidden=false;$('pixQR').src=data.qrImage;$('pixCode').value=data.code;pixStatus.textContent='Aguardando pagamento…';buy.textContent='Pix gerado';}
   else {pixStatus.textContent='Aguardando os dados da cobrança. Não é necessário gerar outro Pix.';}
-  timer=setTimeout(checkPix,7000);
+  timer=setTimeout(directToken?checkDirect:checkPix,7000);
 }
 async function checkPix(){try{const data=await callApi('/api/pix');if(data.state!=='not_created') renderPix(data);else {pixPanel.hidden=true;buy.disabled=false;buy.textContent='Gerar Pix';}}catch(e){pixPanel.hidden=false;pixStatus.textContent='Não foi possível atualizar agora. Tentando novamente…';timer=setTimeout(checkPix,12000);}}
 async function init(){
   buy.disabled=true;
-  if(!token){buy.disabled=false;return;}
+  if(!token){
+    $('declineButton').textContent='Não, obrigado.';
+    directToken=loadDirect();
+    if(directToken==='pending'){showMessage($('offerMessage'),'Existe uma solicitação anterior sem confirmação. Confira no painel da Beehive antes de gerar outra cobrança.');return;}
+    if(directToken){await checkDirect();return;}
+    buy.disabled=false;return;
+  }
   $('confirmed-title').textContent='Verificando seu pedido…';
   try{
     await callApi('/api/session');verified=true;
@@ -113,7 +145,17 @@ async function init(){
     await checkPix();
   }catch(e){$('confirmed-title').textContent='🎁 Oferta especial para seu pedido';showMessage($('offerMessage'),e.message);buy.disabled=false;}
 }
-buy.addEventListener('click',async()=>{if(busy||buy.disabled)return;if(!verified){showMessage($('offerMessage'),'Para gerar o Pix, abra o link individual recebido após a confirmação do seu pedido.');return;}busy=true;buy.disabled=true;buy.textContent='Gerando Pix…';$('offerMessage').hidden=true;try{renderPix(await callApi('/api/pix','POST'));pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){showMessage($('offerMessage'),e.message);buy.textContent='Consultar Pix';try{const current=await callApi('/api/pix');if(current.state!=='not_created')renderPix(current);else {buy.disabled=false;buy.textContent='Gerar Pix';}}catch{pixPanel.hidden=false;pixStatus.textContent='Verificando a cobrança…';timer=setTimeout(checkPix,12000);}}finally{busy=false;}});
+buy.addEventListener('click',async()=>{if(busy||buy.disabled)return;if(!verified){if(token){showMessage($('offerMessage'),'O link do pedido não foi validado.');return;}form.hidden=false;buy.hidden=true;form.scrollIntoView({behavior:'smooth',block:'nearest'});return;}busy=true;buy.disabled=true;buy.textContent='Gerando Pix…';$('offerMessage').hidden=true;try{renderPix(await callApi('/api/pix','POST'));pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){showMessage($('offerMessage'),e.message);buy.textContent='Consultar Pix';try{const current=await callApi('/api/pix');if(current.state!=='not_created')renderPix(current);else {buy.disabled=false;buy.textContent='Gerar Pix';}}catch{pixPanel.hidden=false;pixStatus.textContent='Verificando a cobrança…';timer=setTimeout(checkPix,12000);}}finally{busy=false;}});
+async function checkDirect(){try{renderPix(await directApi());}catch(e){pixPanel.hidden=false;pixStatus.textContent=e.message;timer=setTimeout(checkDirect,15000);}}
+form.addEventListener('submit',async(e)=>{
+  e.preventDefault();if(busy||directToken||!form.reportValidity())return;
+  busy=true;submitPix.disabled=true;submitPix.textContent='Gerando Pix…';$('offerMessage').hidden=true;
+  const body=Object.fromEntries(new FormData(form));body.consent=body.consent==='on';
+  storeDirect('pending');
+  try{const data=await directApi('POST',body);if(!data.statusToken)throw Error('A cobrança foi solicitada, mas a consulta não foi retornada. Confira na Beehive.');directToken=data.statusToken;storeDirect(directToken);form.reset();form.hidden=true;buy.hidden=false;renderPix(data);pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}
+  catch(e){showMessage($('offerMessage'),e.message);if(e.status===422){storeDirect('');submitPix.disabled=false;submitPix.textContent='Gerar Pix de R$ 24,90';}else{submitPix.textContent='Confira a cobrança no painel';}}
+  finally{busy=false;}
+});
 $('copyPix').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('pixCode').value);$('copyPix').textContent='Código copiado!';}catch{$('pixCode').focus();$('pixCode').select();$('copyPix').textContent='Selecione e copie o código';}});
 init();
 $('declineButton').addEventListener('click', () => {

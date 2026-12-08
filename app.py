@@ -16,7 +16,7 @@ app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 
 def config():
     key=os.getenv('BEEHIVE_SECRET_KEY',''); secret=os.getenv('UPSELL_SIGNING_SECRET','')
-    public=os.getenv('PUBLIC_URL','https://upsellbellamour.vercel.app').rstrip('/'); shop=os.getenv('SHOP_URL','').rstrip('/')
+    public=os.getenv('PUBLIC_URL','https://upsellbellamour.vercel.app').rstrip('/'); shop=os.getenv('SHOP_URL',public).rstrip('/')
     if not key or len(secret)<32 or any(urlparse(x).scheme!='https' or not urlparse(x).netloc for x in (public,shop)):
         raise HTTPException(503,'Servidor de pagamento ainda não configurado.')
     return key,secret,public,shop
@@ -63,7 +63,11 @@ def api(method,path,payload=None):
     try:
         r=requests.request(method,BASE+path,json=payload,headers={'Authorization':scheme+' '+auth,'Accept':'application/json'},timeout=(5,20),allow_redirects=False)
     except requests.RequestException: raise HTTPException(502,'Não foi possível consultar a operadora.')
-    if not r.ok: raise HTTPException(502,'A operadora não aceitou a solicitação. Contate o suporte.')
+    if not r.ok:
+        if r.status_code in (401,403): raise HTTPException(503,'Beehive: credencial não autorizada ('+str(r.status_code)+').')
+        if r.status_code in (400,422): raise HTTPException(422,'Beehive: os dados da cobrança foram rejeitados ('+str(r.status_code)+'). Confira os dados e contate o suporte.')
+        if r.status_code==429: raise HTTPException(503,'Beehive: limite de solicitações atingido.')
+        raise HTTPException(502,'Beehive: erro HTTP '+str(r.status_code)+'. Consulte o painel antes de repetir a cobrança.')
     try: result=r.json()
     except ValueError: raise HTTPException(502,'Resposta inválida da operadora.')
     if not isinstance(result,dict): raise HTTPException(502,'Resposta inválida da operadora.')
@@ -79,7 +83,7 @@ def signature(value):
 
 def issue_token(main_id):
     main_id=valid_id(main_id); main=api('GET','/transactions/'+main_id)
-    if main.get('status')!='paid' or str(main.get('id'))!=main_id or str(main.get('externalRef','')).startswith('upsell-'):
+    if main.get('status')!='paid' or str(main.get('id'))!=main_id or str(main.get('externalRef','')).startswith(('upsell-','direct-')):
         raise HTTPException(403,'Pedido principal não elegível.')
     value=main_id+'.'+str(int(time.time())+86400)
     return value+'.'+signature(value)
@@ -94,14 +98,19 @@ def authorize(request):
 
 def get_main(mid):
     t=api('GET','/transactions/'+mid)
-    if str(t.get('id'))!=mid or t.get('status')!='paid' or str(t.get('externalRef','')).startswith('upsell-'):
+    if str(t.get('id'))!=mid or t.get('status')!='paid' or str(t.get('externalRef','')).startswith(('upsell-','direct-')):
         raise HTTPException(403,'Pedido principal não elegível.')
     return t
 
 def code_from(t):
     pix=t.get('pix'); candidates=[t.get('qrCode')]
-    if isinstance(pix,dict): candidates += [pix.get('qrCode'),pix.get('qrcode')]
-    if isinstance(pix,str): candidates.append(pix)
+    if isinstance(pix,dict): candidates += [pix.get(k) for k in ('qrCode','qrcode','copyPaste','copyAndPaste','emv','brCode','code','payload')]
+    if isinstance(pix,str):
+        candidates.append(pix)
+        try:
+            obj=json.loads(pix)
+            if isinstance(obj,dict): candidates += [obj.get(k) for k in ('qrCode','qrcode','copyPaste','copyAndPaste','emv','brCode','code','payload')]
+        except ValueError: pass
     return next((v.strip() for v in candidates if isinstance(v,str) and v.strip().startswith('000201') and len(v)<4096),None)
 
 def verify(t, ref):
@@ -225,6 +234,93 @@ async def webhook(key:str,request:Request):
     with db() as c: row=c.execute('SELECT * FROM payments WHERE ref=?',(ref,)).fetchone()
     if row and (not row['tx_id'] or row['tx_id']==tid) and str(t.get('id'))==tid: save_tx(t,ref)
     return {'ok':True}
+
+
+# Standalone checkout: explicit buyer consent, real buyer and delivery data.
+# No synthetic identities; no automatic retries of POST /transactions.
+def direct_customer(body):
+    def field(key,limit=100):
+        value=body.get(key)
+        if not isinstance(value,str) or not value.strip() or len(value)>limit:
+            raise HTTPException(422,'Preencha todos os dados da compra corretamente.')
+        return value.strip()
+    name=field('name'); email=field('email',254)
+    cpf=re.sub(r'\D','',field('cpf',18))
+    phone=re.sub(r'\D','',field('phone',25))
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',email) or len(name.split())<2:
+        raise HTTPException(422,'Informe nome completo e e-mail válidos.')
+    if len(cpf)!=11 or len(set(cpf))==1:
+        raise HTTPException(422,'Informe seu CPF válido.')
+    for size in (9,10):
+        check=(sum(int(cpf[i])*(size+1-i) for i in range(size))*10)%11
+        if int(cpf[size])!=(0 if check==10 else check): raise HTTPException(422,'Informe seu CPF válido.')
+    if len(phone) in (10,11): phone='55'+phone
+    if len(phone) not in (12,13) or not phone.startswith('55'): raise HTTPException(422,'Informe um telefone brasileiro com DDD.')
+    zip_code=re.sub(r'\D','',field('zipCode',12))
+    state=field('state',2).upper()
+    if len(zip_code)!=8 or state not in 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split():
+        raise HTTPException(422,'Informe CEP e UF válidos.')
+    address={'street':field('street'),'streetNumber':field('streetNumber',20),'neighborhood':field('neighborhood'),'city':field('city'),'state':state,'zipCode':zip_code,'country':'BR'}
+    complement=body.get('complement','')
+    if isinstance(complement,str) and complement.strip(): address['complement']=complement.strip()[:100]
+    return {'name':name,'email':email,'phone':'+'+phone,'document':{'number':cpf,'type':'cpf'},'address':address},address
+
+def buyer_ip(request):
+    raw=request.headers.get('x-vercel-forwarded-for') or request.headers.get('x-forwarded-for') if os.getenv('VERCEL') else None
+    value=(raw.split(',')[0].strip() if raw else (request.client.host if request.client else ''))
+    try:
+        if not ipaddress.ip_address(value).is_global: raise ValueError()
+    except ValueError: raise HTTPException(422,'Não foi possível identificar o IP público da conexão.')
+    return value
+
+def direct_result(t,ref):
+    tid=verify(t,ref)
+    state=str(t.get('status','unknown'))
+    result={'state':state,'transactionId':tid}
+    if state in ('paid','refused','refunded','canceled','cancelled','expired','chargeback'): return result
+    code=code_from(t)
+    if code:
+        buf=io.BytesIO(); qrcode.make(code).save(buf,format='PNG')
+        result.update(code=code,qrImage='data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode())
+    # A documentação também fornece secureUrl. Só aceite o host da própria operadora.
+    url=t.get('secureUrl')
+    if isinstance(url,str):
+        parsed=urlparse(url)
+        if parsed.scheme=='https' and parsed.hostname=='checkout.paybeehive.com' and not parsed.username and not parsed.password:
+            result['secureUrl']=url
+    return result
+
+@app.post('/api/direct-pix')
+def direct_create(request:Request,body:dict):
+    _,_,public,shop=config()
+    if body.get('consent') is not True: raise HTTPException(422,'Confirme que deseja gerar a cobrança de R$ 24,90.')
+    if request.headers.get('origin')!=public: raise HTTPException(403,'Origem da solicitação inválida.')
+    customer,address=direct_customer(body)
+    ip=buyer_ip(request)
+    ref='direct-'+secrets.token_hex(16)
+    payload={'amount':AMOUNT,'paymentMethod':'pix','customer':customer,
+             'items':[{'title':TITLE,'unitPrice':AMOUNT,'quantity':1,'tangible':True,'externalRef':'buque-rosas-bombons'}],
+             'metadata':{'provider':'Upsell','user_email':customer['email'],'order_id':ref,'checkout_url':public+'/','shop_url':shop},
+             'ip':ip,'pix':{'expiresInSeconds':3600},'shipping':{'address':address,'fee':0},'externalRef':ref}
+    tx=api('POST','/transactions',payload)
+    result=direct_result(tx,ref)
+    tid=result['transactionId']
+    value=tid+'.'+ref+'.'+str(int(time.time())+86400)
+    result['statusToken']=value+'.'+signature('direct:'+value)
+    return result
+
+@app.get('/api/direct-pix')
+def direct_status(request:Request):
+    token=request.headers.get('X-Pix-Token','')
+    try:
+        tid,ref,exp,sig=token.split('.')
+        valid_id(tid)
+        if not re.fullmatch(r'direct-[a-f0-9]{32}',ref) or int(exp)<time.time() or not hmac.compare_digest(sig,signature('direct:'+tid+'.'+ref+'.'+exp)): raise ValueError()
+    except (ValueError,TypeError): raise HTTPException(403,'Link de pagamento inválido ou expirado.')
+    tx=api('GET','/transactions/'+tid)
+    if str(tx.get('id'))!=tid: raise HTTPException(502,'Resposta inconsistente da Beehive.')
+    return direct_result(tx,ref)
+
 
 app.mount('/media',StaticFiles(directory=ROOT/'public'),name='media')
 
