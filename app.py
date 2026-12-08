@@ -1,0 +1,187 @@
+import os, time, hmac, hashlib, secrets, sqlite3, json, base64, io, ipaddress, re
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlparse
+import requests, qrcode
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+ROOT=Path(__file__).resolve().parent
+DB=os.getenv('UPSELL_DB',str(ROOT/'payments.sqlite3'))
+AMOUNT=2490
+TITLE='Buquê de rosas vermelhas com bombons'
+BASE='https://api.conta.paybeehive.com.br/v1'
+app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+
+def config():
+    key=os.getenv('BEEHIVE_SECRET_KEY',''); secret=os.getenv('UPSELL_SIGNING_SECRET','')
+    public=os.getenv('PUBLIC_URL','').rstrip('/'); shop=os.getenv('SHOP_URL','').rstrip('/')
+    if not key or len(secret)<32 or any(urlparse(x).scheme!='https' or not urlparse(x).netloc for x in (public,shop)):
+        raise HTTPException(503,'Servidor de pagamento ainda não configurado.')
+    return key,secret,public,shop
+
+@contextmanager
+def db():
+    c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row
+    try:
+        c.execute('''CREATE TABLE IF NOT EXISTS payments (main_id TEXT PRIMARY KEY, ref TEXT UNIQUE NOT NULL, tx_id TEXT UNIQUE, state TEXT NOT NULL, code TEXT, updated REAL NOT NULL)''')
+        yield c; c.commit()
+    finally: c.close()
+
+def api(method,path,payload=None):
+    key,*_=config()
+    scheme='Basic'
+    auth=base64.b64encode((key+':x').encode()).decode()
+    try:
+        r=requests.request(method,BASE+path,json=payload,headers={'Authorization':scheme+' '+auth,'Accept':'application/json'},timeout=(5,20),allow_redirects=False)
+    except requests.RequestException: raise HTTPException(502,'Não foi possível consultar a operadora.')
+    if not r.ok: raise HTTPException(502,'A operadora não aceitou a solicitação. Contate o suporte.')
+    try: result=r.json()
+    except ValueError: raise HTTPException(502,'Resposta inválida da operadora.')
+    if not isinstance(result,dict): raise HTTPException(502,'Resposta inválida da operadora.')
+    return result
+
+def valid_id(value):
+    if not re.fullmatch(r'[0-9]{1,20}',str(value)): raise HTTPException(400,'Identificador inválido.')
+    return str(value)
+
+def signature(value):
+    _,secret,*_=config()
+    return hmac.new(secret.encode(),value.encode(),hashlib.sha256).hexdigest()
+
+def issue_token(main_id):
+    main_id=valid_id(main_id); main=api('GET','/transactions/'+main_id)
+    if main.get('status')!='paid' or str(main.get('id'))!=main_id or str(main.get('externalRef','')).startswith('upsell-'):
+        raise HTTPException(403,'Pedido principal não elegível.')
+    value=main_id+'.'+str(int(time.time())+86400)
+    return value+'.'+signature(value)
+
+def authorize(request):
+    token=request.headers.get('X-Upsell-Token','')
+    try:
+        mid,exp,sig=token.split('.'); valid_id(mid)
+        if int(exp)<time.time() or not hmac.compare_digest(sig,signature(mid+'.'+exp)): raise ValueError()
+    except (ValueError,TypeError): raise HTTPException(403,'Link do pedido inválido ou expirado.')
+    return mid
+
+def get_main(mid):
+    t=api('GET','/transactions/'+mid)
+    if str(t.get('id'))!=mid or t.get('status')!='paid' or str(t.get('externalRef','')).startswith('upsell-'):
+        raise HTTPException(403,'Pedido principal não elegível.')
+    return t
+
+def code_from(t):
+    pix=t.get('pix'); candidates=[t.get('qrCode')]
+    if isinstance(pix,dict): candidates += [pix.get('qrCode'),pix.get('qrcode')]
+    if isinstance(pix,str): candidates.append(pix)
+    return next((v.strip() for v in candidates if isinstance(v,str) and v.strip().startswith('000201') and len(v)<4096),None)
+
+def verify(t, ref):
+    if t.get('amount')!=AMOUNT or t.get('paymentMethod')!='pix' or t.get('externalRef')!=ref:
+        raise HTTPException(502,'Não foi possível verificar os dados da cobrança.')
+    return valid_id(t.get('id'))
+
+def save_tx(t,ref):
+    tid=verify(t,ref); state=str(t.get('status','unknown')); code=code_from(t)
+    with db() as c:
+        c.execute('UPDATE payments SET tx_id=?,state=?,code=COALESCE(?,code),updated=? WHERE ref=?',(tid,state,code,time.time(),ref))
+    return tid
+
+def read(mid):
+    with db() as c: return c.execute('SELECT * FROM payments WHERE main_id=?',(mid,)).fetchone()
+
+def refresh(row):
+    t=api('GET','/transactions/'+row['tx_id'])
+    if str(t.get('id'))!=row['tx_id']: raise HTTPException(502,'Resposta da operadora inconsistente.')
+    save_tx(t,row['ref']); return read(row['main_id'])
+
+def response(row):
+    if not row: return {'state':'not_created'}
+    state=row['state']; result={'state':state}
+    if state not in ('paid','refused','refunded','canceled','cancelled','expired','chargeback') and row['code']:
+        out=io.BytesIO(); qrcode.make(row['code']).save(out,format='PNG')
+        result.update(code=row['code'],qrImage='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode())
+    return result
+
+@app.middleware('http')
+async def headers(request,call_next):
+    r=await call_next(request); r.headers['Referrer-Policy']='no-referrer';r.headers['X-Content-Type-Options']='nosniff';r.headers['X-Frame-Options']='DENY';r.headers['Cache-Control']='no-store';return r
+
+@app.get('/')
+def page(): return FileResponse(ROOT/'public/index.html')
+
+@app.get('/api/session')
+def session(request:Request):
+    mid=authorize(request);get_main(mid);return {'confirmed':True}
+
+@app.post('/api/pix')
+def create(request:Request):
+    mid=authorize(request); main=get_main(mid); _,_,public,shop=config()
+    existing=read(mid)
+    if existing: return response(refresh(existing) if existing['tx_id'] else existing)
+    cust=main.get('customer') or {}; doc=cust.get('document') or {}
+    if not all(isinstance(v,str) and v.strip() for v in (cust.get('name'),cust.get('email'),doc.get('number'))):
+        raise HTTPException(422,'Dados do pedido incompletos. Contate o suporte.')
+    customer={'name':cust['name'],'email':cust['email'],'document':{'number':doc['number'],'type':doc.get('type') or 'cpf'}}
+    if cust.get('phone'): customer['phone']=cust['phone']
+    # Use o endereço de rede do comprador registrado pelo checkout original.
+    ip=main.get('ip')
+    try:
+        if not ipaddress.ip_address(ip).is_global: raise ValueError()
+    except (ValueError,TypeError): raise HTTPException(422,'IP público do pedido indisponível. Contate o suporte.')
+    ref='upsell-'+mid
+    order_id=str((main.get('metadata') or {}).get('order_id') or main.get('externalRef') or mid)
+    hook=signature('webhook')
+    payload={'amount':AMOUNT,'paymentMethod':'pix','customer':customer,'items':[{'title':TITLE,'unitPrice':AMOUNT,'quantity':1,'tangible':True,'externalRef':'buque-rosas-bombons'}],'metadata':{'provider':'Upsell','user_email':cust['email'],'order_id':order_id,'checkout_url':public+'/','shop_url':shop},'ip':ip,'pix':{'expiresInSeconds':3600},'externalRef':ref,'postbackUrl':public+'/api/webhook/'+hook}
+    # Reserva persistente antes do POST; se houver timeout, não repetir às cegas.
+    with db() as c:
+        cur=c.execute('INSERT OR IGNORE INTO payments(main_id,ref,state,updated) VALUES(?,?,?,?)',(mid,ref,'creating',time.time())); inserted=cur.rowcount==1
+    if not inserted: return response(read(mid))
+    try:
+        t=api('POST','/transactions',payload); save_tx(t,ref)
+    except HTTPException:
+        with db() as c: c.execute("UPDATE payments SET state='review',updated=? WHERE main_id=? AND tx_id IS NULL",(time.time(),mid))
+        raise
+    return response(read(mid))
+
+@app.get('/api/pix')
+def status(request:Request):
+    mid=authorize(request);row=read(mid)
+    if row and row['tx_id'] and time.time()-row['updated']>5: row=refresh(row)
+    return response(row)
+
+@app.post('/api/webhook/{key}')
+async def webhook(key:str,request:Request):
+    if not hmac.compare_digest(key,signature('webhook')): raise HTTPException(403,'Não autorizado.')
+    body=await request.json()
+    if not isinstance(body,dict): raise HTTPException(400,'Payload inválido.')
+    event=body.get('event')
+    if not isinstance(event,str) or not event.startswith('transaction.'): return {'ok':True}
+    data=body.get('data')
+    if not isinstance(data,dict): raise HTTPException(400,'Payload inválido.')
+    tid=valid_id(data.get('id'))
+    # Nunca confiar no status fornecido no webhook; confirmar pela API.
+    from starlette.concurrency import run_in_threadpool
+    t=await run_in_threadpool(api,'GET','/transactions/'+tid); ref=t.get('externalRef')
+    if not isinstance(ref,str) or not ref.startswith('upsell-'): return {'ok':True}
+    with db() as c: row=c.execute('SELECT * FROM payments WHERE ref=?',(ref,)).fetchone()
+    if row and (not row['tx_id'] or row['tx_id']==tid) and str(t.get('id'))==tid: save_tx(t,ref)
+    return {'ok':True}
+
+app.mount('/media',StaticFiles(directory=ROOT/'public'),name='media')
+
+if __name__=='__main__':
+    import sys
+    if len(sys.argv)==3 and sys.argv[1]=='link':
+        print(config()[2]+'/#'+issue_token(sys.argv[2]))
+    elif len(sys.argv)==2 and sys.argv[1]=='list':
+        with db() as c:
+            for r in c.execute('SELECT main_id,ref,tx_id,state,updated FROM payments'): print(dict(r))
+    elif len(sys.argv)==4 and sys.argv[1]=='recover':
+        mid=valid_id(sys.argv[2]); tid=valid_id(sys.argv[3]); row=read(mid)
+        if not row or (row['tx_id'] and row['tx_id']!=tid): raise SystemExit('Registro incompatível.')
+        t=api('GET','/transactions/'+tid)
+        if str(t.get('id'))!=tid: raise SystemExit('ID incompatível.')
+        save_tx(t,row['ref']); print('Registro recuperado.')
+    else: print('Comandos: link ID_PRINCIPAL | list | recover ID_PRINCIPAL ID_UPSELL')
