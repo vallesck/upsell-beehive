@@ -22,3 +22,17 @@ Para executar o teste local: `pip install httpx` e `python -m unittest -v test_a
 O teste simula as respostas da operadora, incluindo o Pix, o bloqueio de cobrança duplicada e a confirmação via webhook. Nenhum pagamento real é gerado. O código Pix de teste é deliberadamente inválido para pagamento. A documentação pública tipa o campo `pix` como string ou null sem exemplo de Pix não nulo; o código suporta a string EMV e alguns formatos comuns de objeto, mas é necessário validar o retorno real com a operadora.
 
 Caso a criação retorne erro ambíguo/timeout, a cobrança fica em revisão e não é recriada automaticamente. Confira no painel e, se houver cobrança vinculada, use `python app.py recover ID_PRINCIPAL ID_UPSELL` para reconciliar. Não apague registros sem confirmar a situação na operadora. O texto de sorteio está desativado por padrão; só use se a seleção for verdadeira e verificável.
+
+
+## Deploy na Vercel
+
+O projeto usa o preset FastAPI (vercel.json). O domínio padrão é https://upsellbellamour.vercel.app; se o domínio real mudar, configure PUBLIC_URL.
+
+1. No projeto Vercel, abra Settings > Environment Variables. Configure BEEHIVE_SECRET_KEY (uma chave nova), UPSELL_SIGNING_SECRET (valor aleatório com ao menos 32 caracteres), SHOP_URL (domínio real da loja), PUBLIC_URL (domínio do upsell). Não use prefixos NEXT_PUBLIC_ ou VITE_.
+2. Na aba Storage, conecte um banco Postgres pelo Marketplace (Neon, por exemplo). O código reconhece DATABASE_URL ou POSTGRES_URL; use a URL pooled. A tabela é criada automaticamente. Nunca use SQLite em produção na Vercel.
+3. Faça redeploy após adicionar variáveis. Consulte /api/health: paymentConfigured indica apenas presença das configurações, não valida a operadora ou o banco.
+4. Envie o vídeo autorizado para public/video.mp4 ou configure uma URL HTTPS de vídeo no HTML.
+5. No servidor do checkout, após validar que o pedido pago pertence ao comprador atual, execute POST /api/order-link com Authorization: Bearer <UPSELL_SIGNING_SECRET>, Content-Type: application/json e corpo {"transaction_id": ID_DA_TRANSACAO_BEEHIVE}. Redirecione para a URL retornada. Nunca chame este endpoint no navegador ou exponha o segredo. O domínio sem token não confirma pedido nem gera cobrança.
+6. Valide o formato retornado pela API e teste o fluxo ponta a ponta antes de liberar aos clientes. Para cobrança real, use apenas dados do comprador daquele pedido. O registro de pagamento não dispara a expedição automaticamente.
+
+A chave pública da Beehive não é usada neste fluxo. Nenhuma credencial real deve ser adicionada ao GitHub.

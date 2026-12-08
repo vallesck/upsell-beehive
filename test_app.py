@@ -14,10 +14,13 @@ class Flow(unittest.TestCase):
                 if method=='POST':
                     calls.append(payload);return dict(tx)
                 return dict(main if path.endswith('/1') else tx)
-            with patch.object(a,'api',side_effect=fake):
+            with patch.dict(os.environ,{'DATABASE_URL':'','POSTGRES_URL':'','VERCEL':''}), patch.object(a,'api',side_effect=fake):
                 c=TestClient(a.app)
                 self.assertEqual(c.post('/api/pix').status_code,403)
-                h={'X-Upsell-Token':a.issue_token('1')}
+                self.assertEqual(c.post('/api/order-link',json={'transaction_id':1}).status_code,403)
+                link=c.post('/api/order-link',headers={'Authorization':'Bearer '+'x'*40},json={'transaction_id':1})
+                self.assertEqual(link.status_code,200)
+                h={'X-Upsell-Token':link.json()['url'].split('#',1)[1]}
                 self.assertEqual(c.get('/api/session',headers=h).status_code,200)
                 self.assertEqual(c.get('/api/pix',headers=h).json()['state'],'not_created')
                 result=c.post('/api/pix',headers=h).json()

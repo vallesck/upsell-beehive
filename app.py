@@ -16,16 +16,43 @@ app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 
 def config():
     key=os.getenv('BEEHIVE_SECRET_KEY',''); secret=os.getenv('UPSELL_SIGNING_SECRET','')
-    public=os.getenv('PUBLIC_URL','').rstrip('/'); shop=os.getenv('SHOP_URL','').rstrip('/')
+    public=os.getenv('PUBLIC_URL','https://upsellbellamour.vercel.app').rstrip('/'); shop=os.getenv('SHOP_URL','').rstrip('/')
     if not key or len(secret)<32 or any(urlparse(x).scheme!='https' or not urlparse(x).netloc for x in (public,shop)):
         raise HTTPException(503,'Servidor de pagamento ainda não configurado.')
     return key,secret,public,shop
 
+SCHEMA = """CREATE TABLE IF NOT EXISTS payments (
+    main_id TEXT PRIMARY KEY, ref TEXT UNIQUE NOT NULL, tx_id TEXT UNIQUE,
+    state TEXT NOT NULL, code TEXT, updated DOUBLE PRECISION NOT NULL)"""
+
+class PostgresConnection:
+    def __init__(self, conn): self.conn=conn
+    def execute(self, sql, params=()):
+        if sql.startswith('INSERT OR IGNORE INTO'):
+            sql=sql.replace('INSERT OR IGNORE INTO','INSERT INTO',1)+' ON CONFLICT (main_id) DO NOTHING'
+        return self.conn.execute(sql.replace('?','%s'),params)
+
 @contextmanager
 def db():
+    url=os.getenv('DATABASE_URL') or os.getenv('POSTGRES_URL') or ''
+    if url:
+        import psycopg
+        from psycopg.rows import dict_row
+        try:
+            with psycopg.connect(url,connect_timeout=5,row_factory=dict_row) as conn:
+                # Serializa a criação da tabela entre instâncias que iniciam simultaneamente.
+                conn.execute('SELECT pg_advisory_xact_lock(24902490)')
+                conn.execute(SCHEMA)
+                conn.commit()
+                yield PostgresConnection(conn)
+        except psycopg.Error:
+            raise HTTPException(503,'Banco de pagamentos temporariamente indisponível.')
+        return
+    if os.getenv('VERCEL'):
+        raise HTTPException(503,'Banco de pagamentos ainda não configurado.')
     c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row
     try:
-        c.execute('''CREATE TABLE IF NOT EXISTS payments (main_id TEXT PRIMARY KEY, ref TEXT UNIQUE NOT NULL, tx_id TEXT UNIQUE, state TEXT NOT NULL, code TEXT, updated REAL NOT NULL)''')
+        c.execute(SCHEMA)
         yield c; c.commit()
     finally: c.close()
 
@@ -99,7 +126,7 @@ def refresh(row):
 def response(row):
     if not row: return {'state':'not_created'}
     state=row['state']; result={'state':state}
-    if state not in ('paid','refused','refunded','canceled','cancelled','expired','chargeback') and row['code']:
+    if state not in ('paid','refused','refunded','canceled','cancelled','expired','chargeback','review') and row['code']:
         out=io.BytesIO(); qrcode.make(row['code']).save(out,format='PNG')
         result.update(code=row['code'],qrImage='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode())
     return result
@@ -110,6 +137,31 @@ async def headers(request,call_next):
 
 @app.get('/')
 def page(): return FileResponse(ROOT/'public/index.html')
+
+@app.get('/api/health')
+def health():
+    # Não divulga chaves nem dados de compradores.
+    return {'ok':True,'paymentConfigured':bool(os.getenv('BEEHIVE_SECRET_KEY') and len(os.getenv('UPSELL_SIGNING_SECRET',''))>=32 and os.getenv('SHOP_URL') and (os.getenv('DATABASE_URL') or os.getenv('POSTGRES_URL')))}
+
+@app.get('/video.mp4')
+def video_file():
+    path=ROOT/'public/video.mp4'
+    if not path.is_file(): raise HTTPException(404,'Vídeo ainda não enviado.')
+    return FileResponse(path,media_type='video/mp4')
+
+@app.post('/api/order-link')
+async def order_link(request:Request):
+    # Uso exclusivo servidor-a-servidor pelo checkout, após verificar a sessão do comprador.
+    _,secret,public,_=config()
+    supplied=request.headers.get('Authorization','')
+    if not hmac.compare_digest(supplied,'Bearer '+secret):
+        raise HTTPException(403,'Não autorizado.')
+    try: body=await request.json()
+    except ValueError: raise HTTPException(400,'Pedido inválido.')
+    if not isinstance(body,dict): raise HTTPException(400,'Pedido inválido.')
+    from starlette.concurrency import run_in_threadpool
+    token=await run_in_threadpool(issue_token,body.get('transaction_id'))
+    return {'url':public+'/#'+token}
 
 @app.get('/api/session')
 def session(request:Request):
@@ -131,7 +183,12 @@ def create(request:Request):
         if not ipaddress.ip_address(ip).is_global: raise ValueError()
     except (ValueError,TypeError): raise HTTPException(422,'IP público do pedido indisponível. Contate o suporte.')
     ref='upsell-'+mid
-    order_id=str((main.get('metadata') or {}).get('order_id') or main.get('externalRef') or mid)
+    metadata=main.get('metadata') or {}
+    if isinstance(metadata,str):
+        try: metadata=json.loads(metadata)
+        except ValueError: metadata={}
+    if not isinstance(metadata,dict): metadata={}
+    order_id=str(metadata.get('order_id') or main.get('externalRef') or mid)
     hook=signature('webhook')
     payload={'amount':AMOUNT,'paymentMethod':'pix','customer':customer,'items':[{'title':TITLE,'unitPrice':AMOUNT,'quantity':1,'tangible':True,'externalRef':'buque-rosas-bombons'}],'metadata':{'provider':'Upsell','user_email':cust['email'],'order_id':order_id,'checkout_url':public+'/','shop_url':shop},'ip':ip,'pix':{'expiresInSeconds':3600},'externalRef':ref,'postbackUrl':public+'/api/webhook/'+hook}
     # Reserva persistente antes do POST; se houver timeout, não repetir às cegas.

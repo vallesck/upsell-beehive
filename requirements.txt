@@ -2,3 +2,4 @@ fastapi
 uvicorn
 requests
 qrcode[pil]
+psycopg[binary]>=3.2,<4
