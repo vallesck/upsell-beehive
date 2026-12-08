@@ -17,10 +17,11 @@
 .video-card{padding:18px 0 0}
 .player{margin-top:0;margin-bottom:18px}
 @media(max-width:360px){.page{margin-top:18px}.site-header .confirmed{padding:14px 7px;font-size:18px}}
-</style>
+.demo-notice{margin:0;background:#fff1d4;color:#754b0c;padding:9px 14px;font-size:13px;text-align:center;line-height:1.4}.video-card{background:transparent;box-shadow:none;padding:0;border-radius:0}.player{width:min(100%,308px);margin:0 auto 18px;border-radius:10px}.page{margin:24px auto 32px}.demo-alert{font-weight:700;color:#754b0c!important}.site-header{position:relative;top:0;left:0;right:0}.offer{margin-top:20px}</style>
 </head>
 <body>
-<header class="site-header"><h1 class="confirmed" id="confirmed-title">🎁 Oferta especial para seu pedido</h1></header>
+<header class="site-header"><h1 class="confirmed" id="confirmed-title">🎉 Seu pedido já foi concluído!</h1></header>
+<p class="demo-notice" id="demoNotice">Modo demonstração — pedido simulado, nenhum pagamento real.</p>
 <main class="page">
   <section class="video-card" aria-label="Vídeo da oferta">
     <div class="player">
@@ -84,6 +85,23 @@ video.addEventListener('ended', () => { play.hidden = false; });
 video.addEventListener('error', () => { if(starting){play.hidden = false;showMessage(videoMsg,'Não foi possível carregar o vídeo.');} });
 const buy = $('buyButton'), pixPanel = $('pixPanel'), details = $('pixDetails'), pixStatus = $('pixStatus');
 const token = location.hash.slice(1);
+const demo = !token;
+const demoCode = 'DEMONSTRACAO - SEM VALOR DE PAGAMENTO';
+function demoQr(){
+  const rows='0,0,0,0,1fc467f0,10423410,174c65d0,174ed5d0,174285d0,105b4410,1fd557f0,65000,12d55a00,fa6d570,37bfda0,168c3eb0,5ffc770,722c690,16435bd0,90adb40,19e51f70,1971d0,1fc735c0,105a51b0,1742bf30,17576980,174d3390,10446650,1fdf2650,0,0,0,0'.split(',').map(v=>parseInt(v,16));
+  let p='';
+  rows.forEach((row,y)=>{for(let x=0;x<33;x++)if(Math.floor(row/2**(32-x))%2===1)p+='M'+x+' '+y+'h1v1h-1z';});
+  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" shape-rendering="crispEdges"><path fill="white" d="M0 0h33v33H0z"/><path d="'+p+'"/></svg>');
+}
+function showDemo(){
+  pixPanel.hidden=false;details.hidden=false;pixStatus.classList.add('demo-alert');
+  pixStatus.textContent='Demonstração do Pix de R$ 24,90 — não pagável.';
+  details.querySelector('p').textContent='QR Code de teste. Não é um código Pix bancário.';
+  $('pixQR').src=demoQr();$('pixQR').alt='QR Code de demonstração, sem valor de pagamento';
+  $('pixCode').value=demoCode;$('copyPix').textContent='Copiar código de teste';
+  buy.textContent='Pix de teste gerado';buy.disabled=true;
+  pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
 let timer, busy=false, verified=false;
 async function callApi(path,method='GET') {
   const r=await fetch(path,{method,headers:{'X-Upsell-Token':token},cache:'no-store'});
@@ -102,7 +120,8 @@ function renderPix(data) {
 async function checkPix(){try{const data=await callApi('/api/pix');if(data.state!=='not_created') renderPix(data);else {pixPanel.hidden=true;buy.disabled=false;buy.textContent='Gerar Pix';}}catch(e){pixPanel.hidden=false;pixStatus.textContent='Não foi possível atualizar agora. Tentando novamente…';timer=setTimeout(checkPix,12000);}}
 async function init(){
   buy.disabled=true;
-  if(!token){buy.disabled=false;return;}
+  if(demo){buy.disabled=false;$('offerTitle').textContent='Seu pedido recebeu uma oferta especial!';return;}
+  $('demoNotice').hidden=true;
   $('confirmed-title').textContent='Verificando seu pedido…';
   try{
     await callApi('/api/session');verified=true;
@@ -112,8 +131,8 @@ async function init(){
     await checkPix();
   }catch(e){$('confirmed-title').textContent='🎁 Oferta especial para seu pedido';showMessage($('offerMessage'),e.message);buy.disabled=false;}
 }
-buy.addEventListener('click',async()=>{if(busy||buy.disabled)return;if(!verified){showMessage($('offerMessage'),'Para gerar o Pix, abra o link individual recebido após a confirmação do seu pedido.');return;}busy=true;buy.disabled=true;buy.textContent='Gerando Pix…';$('offerMessage').hidden=true;try{renderPix(await callApi('/api/pix','POST'));pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){showMessage($('offerMessage'),e.message);buy.textContent='Consultar Pix';try{const current=await callApi('/api/pix');if(current.state!=='not_created')renderPix(current);else {buy.disabled=false;buy.textContent='Gerar Pix';}}catch{pixPanel.hidden=false;pixStatus.textContent='Verificando a cobrança…';timer=setTimeout(checkPix,12000);}}finally{busy=false;}});
-$('copyPix').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('pixCode').value);$('copyPix').textContent='Código copiado!';}catch{$('pixCode').focus();$('pixCode').select();$('copyPix').textContent='Selecione e copie o código';}});
+buy.addEventListener('click',async()=>{if(busy||buy.disabled)return;if(demo){showDemo();return;}if(!verified){showMessage($('offerMessage'),'Para gerar o Pix, abra o link individual recebido após a confirmação do seu pedido.');return;}busy=true;buy.disabled=true;buy.textContent='Gerando Pix…';$('offerMessage').hidden=true;try{renderPix(await callApi('/api/pix','POST'));pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){showMessage($('offerMessage'),e.message);buy.textContent='Consultar Pix';try{const current=await callApi('/api/pix');if(current.state!=='not_created')renderPix(current);else {buy.disabled=false;buy.textContent='Gerar Pix';}}catch{pixPanel.hidden=false;pixStatus.textContent='Verificando a cobrança…';timer=setTimeout(checkPix,12000);}}finally{busy=false;}});
+$('copyPix').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('pixCode').value);$('copyPix').textContent=demo?'Código de teste copiado!':'Código copiado!';}catch{$('pixCode').focus();$('pixCode').select();$('copyPix').textContent='Selecione e copie o código';}});
 init();
 $('declineButton').addEventListener('click', () => {
   if (CONFIG.declineUrl) { window.location.assign(CONFIG.declineUrl); return; }

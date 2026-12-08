@@ -36,3 +36,7 @@ O projeto usa o preset FastAPI (vercel.json). O domínio padrão é https://upse
 6. Valide o formato retornado pela API e teste o fluxo ponta a ponta antes de liberar aos clientes. Para cobrança real, use apenas dados do comprador daquele pedido. O registro de pagamento não dispara a expedição automaticamente.
 
 A chave pública da Beehive não é usada neste fluxo. Nenhuma credencial real deve ser adicionada ao GitHub.
+
+## Modo de demonstração sem configuração
+
+Abra a página sem token para testar o layout e clicar em Gerar Pix. O QR Code local contém apenas a frase DEMONSTRACAO - SEM VALOR DE PAGAMENTO. Não chama a Beehive, não representa cobrança bancária, não confirma pagamentos e não usa dados pessoais. O aviso de demonstração permanece visível. Links assinados do checkout continuam usando exclusivamente o backend real e não recorrem ao teste em caso de erro. Não inclua credenciais live no repositório público.
