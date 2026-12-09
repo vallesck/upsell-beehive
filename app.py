@@ -341,6 +341,97 @@ def direct_status(request:Request):
     return direct_result(tx,ref)
 
 
+
+# Diagnóstico separado do checkout. Dados deliberadamente inválidos.
+# O valor zero é fixo; este endpoint não aceita dados nem valores do navegador.
+from threading import Lock
+_test_lock = Lock()
+_test_last = 0.0
+
+PIX_TEST_CUSTOMER = {
+    'name': 'TESTE INVALIDO',
+    'email': 'teste@example.invalid',
+    'phone': '00000000000',
+    'document': {'type': 'cpf', 'number': '00000000000'},
+    'address': {'street': 'TESTE INVALIDO', 'streetNumber': '0',
+                'neighborhood': 'TESTE', 'city': 'TESTE', 'state': 'XX',
+                'zipCode': '00000000', 'country': 'BR'}
+}
+
+def test_error_text(value, key):
+    # Não devolver credenciais ou resposta completa da operadora.
+    if not isinstance(value, str):
+        return None
+    value = value.replace(key, '[oculto]')
+    value = re.sub(r'(?:sk|pk)_(?:live|test)_[A-Za-z0-9_-]+', '[oculto]', value)
+    value = re.sub(r'(?i)bearer\s+[A-Za-z0-9._-]+', '[oculto]', value)
+    value = re.sub(r'(?i)basic\s+[A-Za-z0-9+/=]+', '[oculto]', value)
+    value = re.sub(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '[email]', value)
+    return value[:350]
+
+@app.post('/api/test-pix')
+def test_pix(request: Request):
+    global _test_last
+    access = os.getenv('PIX_TEST_ACCESS', '')
+    if not access or not hmac.compare_digest(request.headers.get('X-Test-Access',''),access):
+        raise HTTPException(403,'Acesso ao diagnóstico não autorizado.')
+    key,_,public,shop = config()
+    if request.headers.get('origin') != public:
+        raise HTTPException(403,'Origem inválida.')
+    with _test_lock:
+        now = time.monotonic()
+        if _test_last and now-_test_last < 20:
+            raise HTTPException(429,'Aguarde 20 segundos para testar novamente.')
+        _test_last = now
+    ref = 'diagnostic-'+secrets.token_hex(12)
+    payload = {
+        'amount': 0,
+        'paymentMethod': 'pix',
+        'customer': PIX_TEST_CUSTOMER,
+        'items': [{'title':'DIAGNOSTICO INVALIDO - NAO PAGAR','unitPrice':0,'quantity':1,'tangible':True,'externalRef':'diagnostic'}],
+        'metadata': {'provider':'Upsell diagnostic','user_email':'teste@example.invalid','order_id':ref,'checkout_url':public+'/','shop_url':shop},
+        'ip':'192.0.2.1',
+        'pix': {'expiresInSeconds': 60},
+        'shipping': {'fee':0,'address':PIX_TEST_CUSTOMER['address']},
+        'externalRef':ref
+    }
+    try:
+        with requests.post(BASE+'/transactions',json=payload,auth=(key,'x'),
+                           headers={'Accept':'application/json'},
+                           timeout=(5,20),allow_redirects=False) as response:
+            status=response.status_code
+            print('beehive diagnostic HTTP '+str(status),flush=True)
+            result={'beehiveHttpStatus':status,'rejected':not response.ok}
+            if response.ok:
+                result['message']='A operadora aceitou uma solicitação inválida. Verifique o painel; nenhum código de pagamento será exibido.'
+                return result
+            try:
+                data=response.json()
+            except ValueError:
+                data={}
+            messages=[]
+            def collect(value,depth=0):
+                if depth>3 or len(messages)>=8:
+                    return
+                if isinstance(value,str):
+                    msg=test_error_text(value,key)
+                    if msg: messages.append(msg)
+                elif isinstance(value,list):
+                    for item in value[:8]: collect(item,depth+1)
+                elif isinstance(value,dict):
+                    for field,val in list(value.items())[:12]:
+                        if re.fullmatch(r'[A-Za-z0-9_.\[\]-]{1,60}',str(field)):
+                            collect(val,depth+1)
+            if isinstance(data,dict):
+                for field in ('message','error','errors','detail','issues'):
+                    collect(data.get(field))
+            result['messages']=messages
+            return result
+    except requests.RequestException as exc:
+        print('beehive diagnostic network error '+type(exc).__name__,flush=True)
+        return {'beehiveHttpStatus':None,'networkError':type(exc).__name__,'message':'Sem resposta HTTP da Beehive.'}
+
+
 if (ROOT/'public').is_dir():
     app.mount('/media',StaticFiles(directory=ROOT/'public'),name='media')
 

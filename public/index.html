@@ -99,6 +99,28 @@ video.addEventListener('ended', () => { play.hidden = false; });
 video.addEventListener('error', () => { if(starting){play.hidden = false;showMessage(videoMsg,'Não foi possível carregar o vídeo.');} });
 const buy = $('buyButton'), pixPanel = $('pixPanel'), details = $('pixDetails'), pixStatus = $('pixStatus');
 const token = location.hash.slice(1);
+const testMode = new URLSearchParams(location.search).get('teste') === '1';
+async function runPixDiagnostic(){
+  busy=true;buy.disabled=true;buy.textContent='Consultando Beehive…';
+  $('offerMessage').hidden=true;
+  pixPanel.hidden=false;details.hidden=true;
+  $('providerLink').hidden=true;
+  pixStatus.style.whiteSpace='pre-wrap';pixStatus.style.overflowWrap='anywhere';
+  pixStatus.textContent='Enviando solicitação inválida para a API real…';
+  try{
+    const response=await fetch('/api/test-pix',{method:'POST',headers:{'X-Test-Access':token},cache:'no-store'});
+    let data;try{data=await response.json();}catch{throw Error('Servidor HTTP '+response.status+' — resposta não JSON.');}
+    if(!response.ok)throw Error('Servidor HTTP '+response.status+' — '+(typeof data.detail==='string'?data.detail:'Erro interno.'));
+    const lines=[];
+    lines.push(data.beehiveHttpStatus==null?'Sem resposta HTTP da Beehive':'Beehive HTTP '+data.beehiveHttpStatus);
+    if(data.message)lines.push(data.message);
+    if(data.networkError)lines.push(data.networkError);
+    if(Array.isArray(data.messages))lines.push(...data.messages);
+    if(data.rejected && !data.messages?.length)lines.push('Solicitação rejeitada. A API não retornou uma mensagem de validação.');
+    pixStatus.textContent=lines.join('\n\n');
+  }catch(e){pixStatus.textContent=e.message;}
+  finally{busy=false;buy.disabled=false;buy.textContent='Testar novamente';}
+}
 let timer, busy=false, verified=false, directToken='';
 const form=$('buyerForm'), submitPix=$('submitPix');
 const directStorage='bellamour-pix-active-v2';
@@ -129,6 +151,17 @@ function renderPix(data) {
 async function checkPix(){try{const data=await callApi('/api/pix');if(data.state!=='not_created') renderPix(data);else {pixPanel.hidden=true;buy.disabled=false;buy.textContent='Gerar Pix';}}catch(e){pixPanel.hidden=false;pixStatus.textContent='Não foi possível atualizar agora. Tentando novamente…';timer=setTimeout(checkPix,12000);}}
 async function init(){
   buy.disabled=true;
+  if(testMode){
+    $('confirmed-title').textContent='Teste técnico da API Beehive';
+    $('offerBanner').textContent='DIAGNÓSTICO — SEM PAGAMENTO';
+    $('offerTitle').textContent='Teste de geração do Pix';
+    document.querySelector('.description').textContent='Consulta real à API com dados deliberadamente inválidos. Nenhum Pix pagável será exibido.';
+    $('shippingText').textContent='Valor da requisição: R$ 0,00. O teste não representa uma compra.';
+    document.querySelector('.price').hidden=true;
+    form.remove();$('declineButton').hidden=true;
+    buy.textContent='Gerar Pix (teste)';
+    buy.disabled=false;return;
+  }
   if(!token){
     $('declineButton').textContent='Não, obrigado.';
     directToken=loadDirect();
@@ -145,7 +178,7 @@ async function init(){
     await checkPix();
   }catch(e){$('confirmed-title').textContent='🎁 Oferta especial para seu pedido';showMessage($('offerMessage'),e.message);buy.disabled=false;}
 }
-buy.addEventListener('click',async()=>{if(busy||buy.disabled)return;if(!verified){if(token){showMessage($('offerMessage'),'O link do pedido não foi validado.');return;}form.hidden=false;buy.hidden=true;form.scrollIntoView({behavior:'smooth',block:'nearest'});return;}busy=true;buy.disabled=true;buy.textContent='Gerando Pix…';$('offerMessage').hidden=true;try{renderPix(await callApi('/api/pix','POST'));pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){showMessage($('offerMessage'),e.message);buy.textContent='Consultar Pix';try{const current=await callApi('/api/pix');if(current.state!=='not_created')renderPix(current);else {buy.disabled=false;buy.textContent='Gerar Pix';}}catch{pixPanel.hidden=false;pixStatus.textContent='Verificando a cobrança…';timer=setTimeout(checkPix,12000);}}finally{busy=false;}});
+buy.addEventListener('click',async()=>{if(busy||buy.disabled)return;if(testMode){await runPixDiagnostic();return;}if(!verified){if(token){showMessage($('offerMessage'),'O link do pedido não foi validado.');return;}form.hidden=false;buy.hidden=true;form.scrollIntoView({behavior:'smooth',block:'nearest'});return;}busy=true;buy.disabled=true;buy.textContent='Gerando Pix…';$('offerMessage').hidden=true;try{renderPix(await callApi('/api/pix','POST'));pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){showMessage($('offerMessage'),e.message);buy.textContent='Consultar Pix';try{const current=await callApi('/api/pix');if(current.state!=='not_created')renderPix(current);else {buy.disabled=false;buy.textContent='Gerar Pix';}}catch{pixPanel.hidden=false;pixStatus.textContent='Verificando a cobrança…';timer=setTimeout(checkPix,12000);}}finally{busy=false;}});
 async function checkDirect(){try{renderPix(await directApi());}catch(e){pixPanel.hidden=false;pixStatus.textContent=e.message;timer=setTimeout(checkDirect,15000);}}
 form.addEventListener('submit',async(e)=>{
   e.preventDefault();if(busy||directToken||!form.reportValidity())return;

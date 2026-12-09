@@ -52,3 +52,7 @@ Execute no seu computador, não no navegador dos clientes. Copie dados_pix.examp
 O script utiliza o endpoint de produção da página, as credenciais já instaladas no servidor e o IP da sua conexão. Exibe o código Pix retornado e salva o QR Code localmente quando disponível. Não gera dados fictícios nem repete cobranças automaticamente. O resultado e o QR Code são ignorados pelo Git. Se ocorrer uma falha após confirmar, confira o painel da operadora antes de remover resultado_pix.local.json para outro teste.
 
 O fluxo público continua separado: para não pedir dados novamente aos clientes, utilize os links assinados do pedido principal descritos acima. Não use uma identidade fixa para cobranças de diferentes compradores.
+
+## Teste de rejeição da API, sem formulário
+
+O modo restrito `/?teste=1#TOKEN_DE_ACESSO` mostra um botão de diagnóstico. O token é configurado na Vercel como PIX_TEST_ACCESS, não no GitHub. O endpoint POST /api/test-pix envia uma solicitação deliberadamente inválida para a API real, com valor fixo zero e dados não pessoais, e mostra HTTP e mensagens de rejeição. Não gera QR Code fictício nem exibe código pagável. O modo normal de compra permanece separado. Desative o acesso removendo PIX_TEST_ACCESS e fazendo redeploy após concluir o diagnóstico.
