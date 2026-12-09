@@ -106,12 +106,13 @@ async function runPixDiagnostic(){
   pixPanel.hidden=false;details.hidden=true;
   $('providerLink').hidden=true;
   pixStatus.style.whiteSpace='pre-wrap';pixStatus.style.overflowWrap='anywhere';
-  pixStatus.textContent='Enviando solicitação inválida para a API real…';
+  pixStatus.textContent='Teste da API Beehive — enviando solicitação de R$ 24,90…';
   try{
     const response=await fetch('/api/test-pix',{method:'POST',headers:{'X-Test-Access':token},cache:'no-store'});
     let data;try{data=await response.json();}catch{throw Error('Servidor HTTP '+response.status+' — resposta não JSON.');}
     if(!response.ok)throw Error('Servidor HTTP '+response.status+' — '+(typeof data.detail==='string'?data.detail:'Erro interno.'));
     const lines=[];
+    lines.push('Diagnóstico privado — dados fictícios.');
     lines.push(data.beehiveHttpStatus==null?'Sem resposta HTTP da Beehive':'Beehive HTTP '+data.beehiveHttpStatus);
     if(data.message)lines.push(data.message);
     if(data.networkError)lines.push(data.networkError);
@@ -119,7 +120,7 @@ async function runPixDiagnostic(){
     if(data.rejected && !data.messages?.length)lines.push('Solicitação rejeitada. A API não retornou uma mensagem de validação.');
     pixStatus.textContent=lines.join('\n\n');
   }catch(e){pixStatus.textContent=e.message;}
-  finally{busy=false;buy.disabled=false;buy.textContent='Testar novamente';}
+  finally{busy=false;buy.disabled=false;buy.textContent='Gerar Pix';}
 }
 let timer, busy=false, verified=false, directToken='';
 const form=$('buyerForm'), submitPix=$('submitPix');
@@ -152,14 +153,8 @@ async function checkPix(){try{const data=await callApi('/api/pix');if(data.state
 async function init(){
   buy.disabled=true;
   if(testMode){
-    $('confirmed-title').textContent='Teste técnico da API Beehive';
-    $('offerBanner').textContent='DIAGNÓSTICO — SEM PAGAMENTO';
-    $('offerTitle').textContent='Teste de geração do Pix';
-    document.querySelector('.description').textContent='Consulta real à API com dados deliberadamente inválidos. Nenhum Pix pagável será exibido.';
-    $('shippingText').textContent='Valor da requisição: R$ 0,00. O teste não representa uma compra.';
-    document.querySelector('.price').hidden=true;
-    form.remove();$('declineButton').hidden=true;
-    buy.textContent='Gerar Pix (teste)';
+    form.remove();
+    $('declineButton').textContent='Não, obrigado.';
     buy.disabled=false;return;
   }
   if(!token){

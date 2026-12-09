@@ -343,7 +343,7 @@ def direct_status(request:Request):
 
 
 # Diagnóstico separado do checkout. Dados deliberadamente inválidos.
-# O valor zero é fixo; este endpoint não aceita dados nem valores do navegador.
+# Valor fixo da oferta; teste restrito, com dados inválidos e sem exibir um Pix pagável.
 from threading import Lock
 _test_lock = Lock()
 _test_last = 0.0
@@ -385,13 +385,13 @@ def test_pix(request: Request):
         _test_last = now
     ref = 'diagnostic-'+secrets.token_hex(12)
     payload = {
-        'amount': 0,
+        'amount': AMOUNT,
         'paymentMethod': 'pix',
         'customer': PIX_TEST_CUSTOMER,
-        'items': [{'title':'DIAGNOSTICO INVALIDO - NAO PAGAR','unitPrice':0,'quantity':1,'tangible':True,'externalRef':'diagnostic'}],
+        'items': [{'title':TITLE,'unitPrice':AMOUNT,'quantity':1,'tangible':True,'externalRef':'diagnostic'}],
         'metadata': {'provider':'Upsell diagnostic','user_email':'teste@example.invalid','order_id':ref,'checkout_url':public+'/','shop_url':shop},
-        'ip':'192.0.2.1',
-        'pix': {'expiresInSeconds': 60},
+        'ip':buyer_ip(request),
+        'pix': {'expiresInSeconds': 3600},
         'shipping': {'fee':0,'address':PIX_TEST_CUSTOMER['address']},
         'externalRef':ref
     }
