@@ -62,7 +62,11 @@ def api(method,path,payload=None):
     auth=base64.b64encode((key+':x').encode()).decode()
     try:
         r=requests.request(method,BASE+path,json=payload,headers={'Authorization':scheme+' '+auth,'Accept':'application/json'},timeout=(5,20),allow_redirects=False)
-    except requests.RequestException: raise HTTPException(502,'Não foi possível consultar a operadora.')
+    except requests.RequestException as exc:
+        print('beehive request failed: '+type(exc).__name__,flush=True)
+        raise HTTPException(502,'Não foi possível consultar a operadora.')
+    # Registra apenas status e formato, nunca credenciais, CPF ou corpo completo.
+    print('beehive '+method+' '+('/transactions/:id' if path.startswith('/transactions/') else path)+' HTTP '+str(r.status_code),flush=True)
     if not r.ok:
         if r.status_code in (401,403): raise HTTPException(503,'Beehive: credencial não autorizada ('+str(r.status_code)+').')
         if r.status_code in (400,422): raise HTTPException(422,'Beehive: os dados da cobrança foram rejeitados ('+str(r.status_code)+'). Confira os dados e contate o suporte.')
@@ -145,12 +149,26 @@ async def headers(request,call_next):
     r=await call_next(request); r.headers['Referrer-Policy']='no-referrer';r.headers['X-Content-Type-Options']='nosniff';r.headers['X-Frame-Options']='DENY';r.headers['Cache-Control']='no-store';return r
 
 @app.get('/')
-def page(): return FileResponse(ROOT/'public/index.html')
+def page():
+    path=ROOT/'public/index.html'
+    if path.is_file(): return FileResponse(path)
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse('/index.html')
 
 @app.get('/api/health')
 def health():
-    # Não divulga chaves nem dados de compradores.
-    return {'ok':True,'paymentConfigured':bool(os.getenv('BEEHIVE_SECRET_KEY') and len(os.getenv('UPSELL_SIGNING_SECRET',''))>=32 and os.getenv('SHOP_URL') and (os.getenv('DATABASE_URL') or os.getenv('POSTGRES_URL')))}
+    # Teste real de autenticação, sem criar cobranças ou retornar dados da empresa.
+    key=os.getenv('BEEHIVE_SECRET_KEY','')
+    if not key: return {'ok':True,'beehiveConfigured':False,'beehiveHttpStatus':None}
+    try:
+        r=requests.get(BASE+'/company',auth=(key,'x'),headers={'Accept':'application/json'},timeout=(4,8),allow_redirects=False,stream=True)
+        status=r.status_code
+        r.close()
+        print('beehive GET /company HTTP '+str(status),flush=True)
+        return {'ok':True,'beehiveConfigured':True,'beehiveHttpStatus':status,'authenticated':status==200}
+    except requests.RequestException as exc:
+        print('beehive health '+type(exc).__name__,flush=True)
+        return {'ok':True,'beehiveConfigured':True,'beehiveHttpStatus':None,'authenticated':False,'networkError':type(exc).__name__}
 
 @app.get('/video.mp4')
 def video_file():
@@ -303,6 +321,7 @@ def direct_create(request:Request,body:dict):
              'metadata':{'provider':'Upsell','user_email':customer['email'],'order_id':ref,'checkout_url':public+'/','shop_url':shop},
              'ip':ip,'pix':{'expiresInSeconds':3600},'shipping':{'address':address,'fee':0},'externalRef':ref}
     tx=api('POST','/transactions',payload)
+    print('beehive transaction result fields='+','.join(sorted(k for k in ('id','amount','paymentMethod','status','externalRef','pix','qrCode','secureUrl') if k in tx))+' pixType='+type(tx.get('pix')).__name__,flush=True)
     result=direct_result(tx,ref)
     tid=result['transactionId']
     value=tid+'.'+ref+'.'+str(int(time.time())+86400)
@@ -322,7 +341,8 @@ def direct_status(request:Request):
     return direct_result(tx,ref)
 
 
-app.mount('/media',StaticFiles(directory=ROOT/'public'),name='media')
+if (ROOT/'public').is_dir():
+    app.mount('/media',StaticFiles(directory=ROOT/'public'),name='media')
 
 if __name__=='__main__':
     import sys

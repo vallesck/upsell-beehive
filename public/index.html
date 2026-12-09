@@ -101,7 +101,7 @@ const buy = $('buyButton'), pixPanel = $('pixPanel'), details = $('pixDetails'),
 const token = location.hash.slice(1);
 let timer, busy=false, verified=false, directToken='';
 const form=$('buyerForm'), submitPix=$('submitPix');
-const directStorage='bellamour-pix-active-v1';
+const directStorage='bellamour-pix-active-v2';
 function storeDirect(value){try{sessionStorage.setItem(directStorage,value);}catch{}}
 function loadDirect(){try{return sessionStorage.getItem(directStorage)||'';}catch{return '';}}
 async function directApi(method='GET',body){
@@ -153,7 +153,7 @@ form.addEventListener('submit',async(e)=>{
   const body=Object.fromEntries(new FormData(form));body.consent=body.consent==='on';
   storeDirect('pending');
   try{const data=await directApi('POST',body);if(!data.statusToken)throw Error('A cobrança foi solicitada, mas a consulta não foi retornada. Confira na Beehive.');directToken=data.statusToken;storeDirect(directToken);form.reset();form.hidden=true;buy.hidden=false;renderPix(data);pixPanel.scrollIntoView({behavior:'smooth',block:'nearest'});}
-  catch(e){showMessage($('offerMessage'),e.message);if(e.status===422){storeDirect('');submitPix.disabled=false;submitPix.textContent='Gerar Pix de R$ 24,90';}else{submitPix.textContent='Confira a cobrança no painel';}}
+  catch(e){showMessage($('offerMessage'),e.message);if(e.status===422||e.status===403){storeDirect('');submitPix.disabled=false;submitPix.textContent='Gerar Pix de R$ 24,90';}else{submitPix.textContent='Confira a cobrança no painel';}}
   finally{busy=false;}
 });
 $('copyPix').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('pixCode').value);$('copyPix').textContent='Código copiado!';}catch{$('pixCode').focus();$('pixCode').select();$('copyPix').textContent='Selecione e copie o código';}});
