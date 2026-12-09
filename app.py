@@ -352,7 +352,7 @@ PIX_TEST_CUSTOMER = {
     'name': 'TESTE INVALIDO',
     'email': 'teste@example.invalid',
     'phone': '00000000000',
-    'document': {'type': 'cpf', 'number': '00000000000'},
+    'document': {'type': 'cpf', 'number': '98690828079'},
     'address': {'street': 'TESTE INVALIDO', 'streetNumber': '0',
                 'neighborhood': 'TESTE', 'city': 'TESTE', 'state': 'XX',
                 'zipCode': '00000000', 'country': 'BR'}
