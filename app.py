@@ -349,7 +349,7 @@ _test_lock = Lock()
 _test_last = 0.0
 
 PIX_TEST_CUSTOMER = {
-    'name': 'TESTE INVALIDO',
+    'name': 'UPSELL JOÃO',
     'email': 'teste@example.invalid',
     'phone': '9529973100',
     'document': {'type': 'cpf', 'number': '98690828079'},
