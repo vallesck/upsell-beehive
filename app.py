@@ -351,11 +351,11 @@ _test_last = 0.0
 PIX_TEST_CUSTOMER = {
     'name': 'TESTE INVALIDO',
     'email': 'teste@example.invalid',
-    'phone': '00000000000',
+    'phone': '9529973100',
     'document': {'type': 'cpf', 'number': '98690828079'},
-    'address': {'street': 'TESTE INVALIDO', 'streetNumber': '0',
-                'neighborhood': 'TESTE', 'city': 'TESTE', 'state': 'XX',
-                'zipCode': '00000000', 'country': 'BR'}
+    'address': {'street': 'TESTE INVALIDO', 'streetNumber': '2',
+                'neighborhood': 'TESTE', 'city': 'Boa Vista', 'state': 'RR',
+                'zipCode': '69318750', 'country': 'BR'}
 }
 
 def test_error_text(value, key):
