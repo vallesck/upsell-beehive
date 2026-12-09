@@ -30,17 +30,25 @@ O projeto usa o preset FastAPI (vercel.json). O domínio padrão é https://upse
 
 1. No projeto Vercel, abra Settings > Environment Variables. Configure BEEHIVE_SECRET_KEY (uma chave nova), UPSELL_SIGNING_SECRET (valor aleatório com ao menos 32 caracteres), SHOP_URL (domínio real da loja), PUBLIC_URL (domínio do upsell). Não use prefixos NEXT_PUBLIC_ ou VITE_.
 2. Na aba Storage, conecte um banco Postgres pelo Marketplace (Neon, por exemplo). O código reconhece DATABASE_URL ou POSTGRES_URL; use a URL pooled. A tabela é criada automaticamente. Nunca use SQLite em produção na Vercel.
-3. Faça redeploy após adicionar variáveis. Consulte /api/health: paymentConfigured indica apenas presença das configurações, não valida a operadora ou o banco.
+3. Faça redeploy após adicionar variáveis. Consulte /api/health: o diagnóstico consulta a API da Beehive sem criar cobranças.
 4. Envie o vídeo autorizado para public/video.mp4 ou configure uma URL HTTPS de vídeo no HTML.
 5. No servidor do checkout, após validar que o pedido pago pertence ao comprador atual, execute POST /api/order-link com Authorization: Bearer <UPSELL_SIGNING_SECRET>, Content-Type: application/json e corpo {"transaction_id": ID_DA_TRANSACAO_BEEHIVE}. Redirecione para a URL retornada. Nunca chame este endpoint no navegador ou exponha o segredo. O domínio sem token não confirma pedido nem gera cobrança.
 6. Valide o formato retornado pela API e teste o fluxo ponta a ponta antes de liberar aos clientes. Para cobrança real, use apenas dados do comprador daquele pedido. O registro de pagamento não dispara a expedição automaticamente.
 
 A chave pública da Beehive não é usada neste fluxo. Nenhuma credencial real deve ser adicionada ao GitHub.
 
-## Modo de demonstração sem configuração
-
-Abra a página sem token para testar o layout e clicar em Gerar Pix. O QR Code local contém apenas a frase DEMONSTRACAO - SEM VALOR DE PAGAMENTO. Não chama a Beehive, não representa cobrança bancária, não confirma pagamentos e não usa dados pessoais. O aviso de demonstração permanece visível. Links assinados do checkout continuam usando exclusivamente o backend real e não recorrem ao teste em caso de erro. Não inclua credenciais live no repositório público.
-
 ## Compra direta real
 
 Sem token de pedido, a página abre um formulário com dados reais do comprador e entrega. POST /api/direct-pix cria uma transação de 2490 centavos pela API Beehive. O servidor retorna QR Code somente quando recebe código bancário e consulta o status por token assinado. Não depende de PostgreSQL para compra avulsa; o registro da cobrança fica na operadora. Não há garantia de idempotência entre navegadores/instâncias sem banco persistente; não repetir POST após resposta ambígua. Compra direta não associa outro pedido nem envia automaticamente à expedição. A integração de upsell por pedido assinado continua exigindo banco persistente. SHOP_URL usa o domínio do checkout como fallback até que o domínio da loja seja cadastrado.
+
+## Diagnóstico privado com dados preenchidos uma vez
+
+Execute no seu computador, não no navegador dos clientes. Copie dados_pix.example.json para dados_pix.local.json e preencha somente seus próprios dados para uma compra de teste. O arquivo local é ignorado pelo Git. Não envie esses dados ao repositório.
+
+- python testar_pix.py --conexao : consulta a conexão real com a Beehive, sem cobrança.
+- python testar_pix.py --gerar : solicita uma cobrança real de R$ 24,90 após confirmação.
+- python testar_pix.py --status : consulta a cobrança criada.
+
+O script utiliza o endpoint de produção da página, as credenciais já instaladas no servidor e o IP da sua conexão. Exibe o código Pix retornado e salva o QR Code localmente quando disponível. Não gera dados fictícios nem repete cobranças automaticamente. O resultado e o QR Code são ignorados pelo Git. Se ocorrer uma falha após confirmar, confira o painel da operadora antes de remover resultado_pix.local.json para outro teste.
+
+O fluxo público continua separado: para não pedir dados novamente aos clientes, utilize os links assinados do pedido principal descritos acima. Não use uma identidade fixa para cobranças de diferentes compradores.

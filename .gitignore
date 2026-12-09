@@ -5,3 +5,7 @@
 __pycache__/
 .venv/
 .vercel/
+
+# Testes privados: nunca versionar dados de compradores ou códigos Pix
+*.local.json
+*.local.png
